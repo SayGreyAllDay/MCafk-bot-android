@@ -2,6 +2,8 @@ package app.afkbot;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
 import org.json.JSONArray;
@@ -20,12 +22,19 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.KeyStore;
 import java.security.Signature;
 import java.security.interfaces.ECPublicKey;
 import java.security.spec.ECGenParameterSpec;
 import java.util.UUID;
+
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 
 /**
  * Microsoft account -> Xbox Live -> Minecraft Java sign-in, using the
@@ -66,6 +75,10 @@ final class Auth {
         AuthException(String m) {
             super(m);
         }
+
+        AuthException(String m, Throwable cause) {
+            super(m, cause);
+        }
     }
 
     interface Cancel {
@@ -76,9 +89,71 @@ final class Auth {
         return c.getSharedPreferences(Slot.prefs("auth"), Context.MODE_PRIVATE); // each bot slot signs in on its own
     }
 
+    private static String secretKey(String key) {
+        return "encrypted_" + key;
+    }
+
+    private static String keyAlias() {
+        return "afkbot.auth.v1.slot" + Slot.current();
+    }
+
+    private static SecretKey encryptionKey() throws Exception {
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        String alias = keyAlias();
+        if (store.containsAlias(alias)) return (SecretKey) store.getKey(alias, null);
+
+        KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        generator.init(new KeyGenParameterSpec.Builder(alias,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build());
+        return generator.generateKey();
+    }
+
+    private static String getSecret(SharedPreferences p, String key) throws AuthException {
+        String encrypted = p.getString(secretKey(key), null);
+        if (encrypted != null) {
+            try {
+                byte[] data = Base64.decode(encrypted, Base64.NO_WRAP);
+                if (data.length <= 12) throw new GeneralSecurityException("Invalid encrypted value");
+                byte[] iv = new byte[12];
+                System.arraycopy(data, 0, iv, 0, iv.length);
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE, encryptionKey(), new GCMParameterSpec(128, iv));
+                return new String(cipher.doFinal(data, iv.length, data.length - iv.length), StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                throw new AuthException("Saved sign-in data couldn't be decrypted. Sign out and sign in again.", e);
+            }
+        }
+
+        String legacy = p.getString(key, null);
+        if (legacy == null) return null;
+        putSecret(p, key, legacy);
+        return legacy;
+    }
+
+    private static void putSecret(SharedPreferences p, String key, String value) throws AuthException {
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, encryptionKey());
+            byte[] iv = cipher.getIV();
+            byte[] ciphertext = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+            ByteBuffer data = ByteBuffer.allocate(iv.length + ciphertext.length).put(iv).put(ciphertext);
+            if (!p.edit().putString(secretKey(key), Base64.encodeToString(data.array(), Base64.NO_WRAP))
+                    .remove(key).commit()) {
+                throw new IOException("Preferences could not be written");
+            }
+        } catch (Exception e) {
+            throw new AuthException("Couldn't securely save sign-in data.", e);
+        }
+    }
+
     static String signedInName(Context c) {
         SharedPreferences p = prefs(c);
-        if (p.getString("msa_refresh", null) == null) return null;
+        if (p.getString(secretKey("msa_refresh"), null) == null && p.getString("msa_refresh", null) == null) return null;
         return p.getString("mc_name", null);
     }
 
@@ -110,7 +185,8 @@ final class Auth {
         JSONObject dc = new JSONObject(post("https://login.live.com/oauth20_connect.srf", form(
                 "client_id", CLIENT_ID, "scope", SCOPE, "response_type", "device_code"), "application/x-www-form-urlencoded", null));
         // Kept, so if Android closes the app while you're in the browser, it carries on waiting when you come back.
-        prefs(c).edit().putString("dc_device", dc.getString("device_code")).putString("dc_user", dc.getString("user_code"))
+        putSecret(prefs(c), "dc_device", dc.getString("device_code"));
+        prefs(c).edit().putString("dc_user", dc.getString("user_code"))
                 .putString("dc_verify", dc.optString("verification_uri", "https://www.microsoft.com/link"))
                 .putInt("dc_interval", Math.max(1, dc.optInt("interval", 5)))
                 .putLong("dc_expires", System.currentTimeMillis() + dc.optInt("expires_in", 900) * 1000L).commit();
@@ -125,14 +201,15 @@ final class Auth {
     }
 
     private static void clearPending(Context c) {
-        prefs(c).edit().remove("dc_device").remove("dc_user").remove("dc_verify").remove("dc_interval").remove("dc_expires").commit();
+        prefs(c).edit().remove(secretKey("dc_device")).remove("dc_device").remove("dc_user").remove("dc_verify")
+                .remove("dc_interval").remove("dc_expires").commit();
     }
 
     /** Waits for you to enter the saved code at microsoft.com/link, then signs in. */
     static Session waitForCode(Context c, Cancel cancel) throws Exception {
         SharedPreferences pp = prefs(c);
         String userCode = pp.getString("dc_user", null);
-        String deviceCode = pp.getString("dc_device", null);
+        String deviceCode = getSecret(pp, "dc_device");
         if (userCode == null || deviceCode == null) throw new AuthException("No sign-in code waiting");
         String verify = pp.getString("dc_verify", "https://www.microsoft.com/link");
         int interval = pp.getInt("dc_interval", 5);
@@ -206,11 +283,13 @@ final class Auth {
 
     static synchronized Session session(Context c, boolean forceRefresh) throws Exception {
         SharedPreferences p = prefs(c);
-        String refresh = p.getString("msa_refresh", null);
+        String refresh = getSecret(p, "msa_refresh");
         if (refresh == null) throw new AuthException("Not signed in. Tap \"Sign in with Microsoft\" first.");
         long exp = p.getLong("mc_expires", 0);
         if (!forceRefresh && System.currentTimeMillis() < exp - 10 * 60 * 1000L) {
-            return new Session(p.getString("mc_name", ""), p.getString("mc_uuid", ""), p.getString("mc_token", ""));
+            String token = getSecret(p, "mc_token");
+            if (token == null) throw new AuthException("Saved login is incomplete. Please sign in again.");
+            return new Session(p.getString("mc_name", ""), p.getString("mc_uuid", ""), token);
         }
         Hub.log("Refreshing Minecraft login...");
         Resp r = request("POST", "https://login.live.com/oauth20_token.srf", form(
@@ -220,7 +299,7 @@ final class Auth {
         if (j.has("error") || r.code != 200) {
             String e = j.optString("error_description", j.optString("error", "HTTP " + r.code));
             if (r.code == 400 || r.code == 401) {
-                p.edit().remove("msa_refresh").apply();
+                p.edit().remove(secretKey("msa_refresh")).remove("msa_refresh").apply();
                 throw new AuthException("Saved login expired (" + e + "). Please sign in again.");
             }
             throw new IOException("Token refresh failed: " + e);
@@ -231,7 +310,7 @@ final class Auth {
     private static Session finish(Context c, JSONObject msa) throws Exception {
         String msaToken = msa.getString("access_token");
         String newRefresh = msa.optString("refresh_token", null);
-        if (newRefresh != null) prefs(c).edit().putString("msa_refresh", newRefresh).apply();
+        if (newRefresh != null) putSecret(prefs(c), "msa_refresh", newRefresh);
 
         String[] xsts = xboxXsts(msaToken);
         Hub.log("Step 2/4 OK: Xbox Live");
@@ -250,8 +329,8 @@ final class Auth {
         JSONObject prof = new JSONObject(pr.body);
         String name = prof.getString("name");
         String id = prof.getString("id");
+        putSecret(prefs(c), "mc_token", mcToken);
         prefs(c).edit()
-                .putString("mc_token", mcToken)
                 .putLong("mc_expires", System.currentTimeMillis() + expiresIn * 1000L)
                 .putString("mc_name", name)
                 .putString("mc_uuid", id)

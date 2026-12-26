@@ -2,6 +2,12 @@ plugins {
     id "com.android.application"
 }
 
+def releaseStorePath = System.getenv("AFKBOT_KEYSTORE_PATH")
+def releaseSigningConfigured = releaseStorePath &&
+        System.getenv("AFKBOT_KEYSTORE_PASSWORD") &&
+        System.getenv("AFKBOT_KEY_ALIAS") &&
+        System.getenv("AFKBOT_KEY_PASSWORD")
+
 android {
     namespace "app.afkbot"
     compileSdk 35
@@ -16,19 +22,20 @@ android {
 
     signingConfigs {
         release {
-            // Fixed key kept in the repo so every build can update the previous install.
-            storeFile file("afkbot-release.p12")
-            storePassword "afkbot123"
-            keyAlias "afkbot"
-            keyPassword "afkbot123"
-            storeType "PKCS12"
+            if (releaseSigningConfigured) {
+                storeFile file(releaseStorePath)
+                storePassword System.getenv("AFKBOT_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("AFKBOT_KEY_ALIAS")
+                keyPassword System.getenv("AFKBOT_KEY_PASSWORD")
+                storeType "PKCS12"
+            }
         }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
+            if (releaseSigningConfigured) signingConfig signingConfigs.release
         }
     }
 

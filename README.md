@@ -46,7 +46,13 @@ Get **AFKBot.apk** from the [latest release](../../releases/tag/latest) and open
 ## Build
 
 GitHub Actions builds it on every push (`.github/workflows/build.yml`).
-Locally: `gradle :app:assembleRelease` with the Android SDK installed.
+The `main` branch publishes the signed APK to the `latest` release. Configure the
+repository Actions secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
+and `KEY_PASSWORD` before publishing; the keystore is no longer stored in the
+repository. For a local signed release, set `AFKBOT_KEYSTORE_PATH`,
+`AFKBOT_KEYSTORE_PASSWORD`, `AFKBOT_KEY_ALIAS`, and `AFKBOT_KEY_PASSWORD`, then
+run `gradle :app:assembleRelease` with the Android SDK installed. Without these
+values, Gradle produces an unsigned release APK.
 
 `tools/gen_proto.py` regenerates `Proto.java` (packet IDs per version) from the
 [minecraft-data](https://github.com/PrismarineJS/minecraft-data) npm package.
