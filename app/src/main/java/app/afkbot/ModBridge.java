@@ -6,8 +6,10 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * The mod API's world, walking, clicking and inventory side (world.*, nav.*, act.*, inv.*), and the parts the app
@@ -99,6 +101,9 @@ final class ModBridge {
                 }
                 return null;
             }
+            case "stopControl":
+                if (b != null) b.stopModKeys();
+                return null;
             case "keys": {
                 if (b == null) return null;
                 JSONObject keys = new JSONObject(s(a, 1));
@@ -235,6 +240,12 @@ final class ModBridge {
             // ---------------------------------------------------------------- the world
             case "block":
                 return ModWorld.id(i(a, 1), i(a, 2), i(a, 3));
+            case "blockState": {
+                int state = ModWorld.state(i(a, 1), i(a, 2), i(a, 3));
+                return state < 0 ? null : (double) state;
+            }
+            case "scan":
+                return scan(s(a, 1), s(a, 2), s(a, 3)).toString();
             case "prop":
                 return ModWorld.prop(i(a, 1), i(a, 2), i(a, 3), s(a, 4));
             case "passable":
@@ -365,6 +376,8 @@ final class ModBridge {
                 return b == null || b.nav.arrived();
             case "navMoving":
                 return b != null && b.nav.moving();
+            case "navPath":
+                return navPath(b);
             case "navStop":
                 if (b != null) b.nav.stop();
                 return null;
@@ -593,6 +606,66 @@ final class ModBridge {
             out.put(coords);
         }
         return out;
+    }
+
+    private static JSONObject scan(String minJson, String maxJson, String optionsJson) throws JSONException {
+        JSONArray min = new JSONArray(minJson), max = new JSONArray(maxJson);
+        if (min.length() != 3 || max.length() != 3) throw new JSONException("Scan bounds must be [x, y, z]");
+        int x0 = min.getInt(0), y0 = min.getInt(1), z0 = min.getInt(2);
+        int x1 = max.getInt(0), y1 = max.getInt(1), z1 = max.getInt(2);
+        if (x1 < x0 || y1 < y0 || z1 < z0) throw new JSONException("Scan max bounds must not be below min bounds");
+        long width = (long) x1 - x0 + 1, height = (long) y1 - y0 + 1, depth = (long) z1 - z0 + 1;
+        if (width > 4096 || height > 4096 || depth > 4096 || height > 4096 / width
+                || depth > 4096 / (width * height))
+            throw new JSONException("A world scan is limited to 4096 cells");
+        long volume = width * height * depth;
+
+        JSONObject options = new JSONObject(optionsJson);
+        int limit = options.optInt("limit", 4096);
+        if (limit < 1 || limit > 4096) throw new JSONException("Scan limit must be between 1 and 4096");
+        boolean includeAir = options.optBoolean("includeAir", false);
+        boolean includeShapes = options.optBoolean("includeShapes", false);
+        Set<String> ids = new HashSet<String>();
+        JSONArray filter = options.optJSONArray("ids");
+        if (filter != null) for (int i = 0; i < filter.length(); i++) ids.add(filter.getString(i));
+
+        JSONArray blocks = new JSONArray();
+        int scanned = 0;
+        boolean truncated = false;
+        scan:
+        for (long yy = y0; yy <= y1; yy++) {
+            for (long zz = z0; zz <= z1; zz++) {
+                for (long xx = x0; xx <= x1; xx++) {
+                    int x = (int) xx, y = (int) yy, z = (int) zz;
+                    scanned++;
+                    int state = ModWorld.state(x, y, z);
+                    if (state < 0) continue;
+                    String id = state == 0 ? "air" : Shapes.id(state);
+                    if (id.isEmpty()) id = "air";
+                    if ((!includeAir && id.equals("air")) || (!ids.isEmpty() && !ids.contains(id))) continue;
+                    JSONObject block = new JSONObject().put("x", x).put("y", y).put("z", z).put("id", id).put("state", state);
+                    if (includeShapes) {
+                        block.put("collision", boxesJson(Shapes.collision(state)));
+                        block.put("outline", boxesJson(Shapes.outline(state)));
+                    }
+                    blocks.put(block);
+                    if (blocks.length() >= limit && scanned < volume) {
+                        truncated = true;
+                        break scan;
+                    }
+                }
+            }
+        }
+        return new JSONObject().put("blocks", blocks).put("scanned", scanned).put("truncated", truncated);
+    }
+
+    private static String navPath(Bot bot) {
+        JSONArray path = new JSONArray();
+        if (bot != null) {
+            for (int[] cell : bot.nav.path())
+                path.put(new JSONArray().put(cell[0]).put(cell[1]).put(cell[2]));
+        }
+        return path.toString();
     }
 
     private static int[] raycast(double[] p, double yaw, double pitch, double reach) {

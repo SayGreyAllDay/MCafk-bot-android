@@ -403,10 +403,20 @@ final class Bot {
                     return;
                 }
                 doorWaiting = false;
+                if (!"true".equals(Shapes.prop(current, "open"))) {
+                    Hub.log("Door didn't open; movement was left under your control.");
+                    return;
+                }
                 if (!startDoorRoute(x, y, z))
                     Hub.log("Couldn't find a clear route through the door; move closer and try again.");
             }
         }, 50, TimeUnit.MILLISECONDS);
+    }
+
+    static void beginDoorRoute(ModNav nav) {
+        nav.sprint = true;
+        nav.careful = false;
+        nav.go();
     }
 
     private boolean startDoorRoute(int bx, int by, int bz) {
@@ -421,8 +431,7 @@ final class Bot {
             }
         }, bounds);
         if (!found) return false;
-        nav.sprint = true;
-        nav.careful = false;
+        beginDoorRoute(nav);
         doorRoute = true;
         modControl = true;
         return true;
@@ -869,6 +878,19 @@ final class Bot {
         return Text.strip(s).trim();
     }
 
+    private static void updateBlock(int x, int y, int z, int state, JSONArray changes) throws org.json.JSONException {
+        int previous = MapData.stateAt(x, y, z);
+        MapData.setBlock(x, y, z, state);
+        if (previous < 0 || previous == state) return;
+        changes.put(new JSONObject().put("x", x).put("y", y).put("z", z)
+                .put("previousState", previous).put("previous", previous == 0 ? "air" : Shapes.id(previous))
+                .put("state", state).put("block", state == 0 ? "air" : Shapes.id(state)));
+    }
+
+    private static void emitBlockUpdates(JSONArray changes) throws org.json.JSONException {
+        if (changes.length() > 0) ModEngine.emit("blockUpdate", new JSONObject().put("blocks", changes));
+    }
+
     private void handlePlay(int pid, Buf.In p) throws Exception {
         if (pid == id(Proto.P_C_KEEPALIVE)) {
             send(new Buf(id(Proto.P_S_KEEPALIVE)).i64(p.i64()));
@@ -1141,17 +1163,25 @@ final class Bot {
         } else if (pid == id(Proto.P_C_BLOCK_CHANGE)) {
             long v = p.i64();
             int bx = (int) (v >> 38), by = (int) (v << 52 >> 52), bz = (int) (v << 26 >> 38);
-            MapData.setBlock(bx, by, bz, p.varInt());
+            JSONArray changes = new JSONArray();
+            updateBlock(bx, by, bz, p.varInt(), changes);
+            emitBlockUpdates(changes);
         } else if (pid == id(Proto.P_C_MULTI_BLOCK)) {
             long v = p.i64();
             int sx = (int) (v >> 42), sz = (int) (v << 22 >> 42), sy = (int) (v << 44 >> 44);
             int n = p.varInt();
+            JSONArray changes = new JSONArray();
             for (int i = 0; i < n; i++) {
                 long rec = readVarLong(p);
                 int st = (int) (rec >>> 12);
                 int lx = (int) ((rec >> 8) & 15), lz = (int) ((rec >> 4) & 15), ly = (int) (rec & 15);
-                MapData.setBlock(sx * 16 + lx, sy * 16 + ly, sz * 16 + lz, st);
+                updateBlock(sx * 16 + lx, sy * 16 + ly, sz * 16 + lz, st, changes);
+                if (changes.length() == 256) {
+                    emitBlockUpdates(changes);
+                    changes = new JSONArray();
+                }
             }
+            emitBlockUpdates(changes);
         } else if (pid == id(Proto.P_C_OPEN_WINDOW) && vdata != null) {
             java.util.Map<String, Object> m;
             try {

@@ -78,6 +78,12 @@ final class ModNav {
         return Math.max(0, path.size() - at);
     }
 
+    synchronized List<int[]> path() {
+        List<int[]> remaining = new ArrayList<int[]>(path.size() - at);
+        for (int i = at; i < path.size(); i++) remaining.add(path.get(i).clone());
+        return remaining;
+    }
+
     /** Stops walking (lets go of the keys) but keeps the path. */
     synchronized void stop() {
         moving = false;
