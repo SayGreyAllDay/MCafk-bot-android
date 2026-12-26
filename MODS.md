@@ -74,7 +74,8 @@ mod.saveSettings();                // after changing cf.something yourself
 mod.buttons([{id: 'start', label: '▶ Start', help: 'Shown on a long press'}]);  // the first stands out
 mod.on('button', function (e) { if (e.id === 'start') ... });
 mod.status([{text: 'Working', color: 'gold'}, {text: '12 done', color: 'gray'}], {screen: true});
-  // colours: gold, gray, red, green, yellow, aqua, white. screen: false keeps them off the Play screen
+  // colours: gold, gray, red, green, yellow, aqua, white. screen: false keeps status off the Play screen
+  // mod.buttons also appear as tappable controls in the Play screen
 mod.say('to you only, in the chat');
 mod.command(['hh', 'harvesthand'], function (args) { ... });  // "/hh start 32" typed in the app comes here, not to the server
 ```
@@ -88,6 +89,8 @@ mod.on('useBlock', fn);      // you right-clicked a block: e.x, e.y, e.z, e.face
 bot.control(true);           // the mod walks the bot: anti-AFK waits; bot.control(false) gives it back
 bot.body();                  // {x, y, z, yaw, pitch, onGround, inWater, health, food, dimension, server, mode}
 bot.look(yaw, pitch); bot.lookAt(x, y, z);
+bot.goThroughDoor(x, y, z);  // press the nearest reachable button/lever and sprint through a door
+bot.useLookedAt();           // interact with the block at your current aim; true if a block was found
 bot.hit(x, y, z, face);      // left click; a block with no hardness (crops) breaks at once: true when it's gone
 bot.mine(x, y, z, face); bot.mining(); bot.stopMining();     // break a harder block over the right time
 bot.useOn(x, y, z, face, cx, cy, cz);    // right click a block at a point on it (0..1)
@@ -109,7 +112,8 @@ world.predict(x, y, z, 'carrots');   // show a change before the server confirms
 world.items();               // dropped items: {entity, id, count, x, y, z, age (ticks)}
 world.mobs(radius);          // {type, kind: player/hostile/animal, x, y, z, name}
 world.flood(x, y, z, r);     // every cell you can walk to: x, y, z, flags (1 stand, 2 fluid, 4 watered), block under
-world.lookedAt();            // the block under the Play screen's crosshair: [x, y, z, face] or null
+world.lookedAt();            // current look target: [x, y, z, face] or null
+world.raycast([yaw, pitch, reach]); // cast from the player's eyes, defaulting to current aim and 4.5-block reach
 
 nav.plan(goal, [minX, minY, minZ, maxX, maxY, maxZ]);  // goal: {near: [x,y,z], reach: 3.3, avoid: [[x,y,z]]},
                                                        //       {column: [x,y,z]} or {around: [x,y,z], r: 1}

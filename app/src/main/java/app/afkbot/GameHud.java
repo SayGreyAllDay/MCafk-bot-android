@@ -33,6 +33,8 @@ final class GameHud extends View {
         void leave();
 
         void settingsChanged();
+
+        void message(String text);
     }
 
     private final GameRenderer r;
@@ -172,6 +174,7 @@ final class GameHud extends View {
         drawModStatus(c);
         drawNameTags(c);
         if (!menu) {
+            drawModButtons(c);
             drawTargetName(c, w);
             if (showCoords) drawDebug(c);
             drawControls(c, w, h);
@@ -288,6 +291,40 @@ final class GameHud extends View {
             c.drawRect(0, y - s, maxW + 4 * s, y + lh - s, ui);
             text(c, msg, 2 * s, y, Color.argb((int) (255 * alpha), 255, 255, 255), true, s);
             y -= lh;
+        }
+    }
+
+    /** Add-on actions are tappable in Play as well as on their Modules/Home cards. */
+    private void drawModButtons(Canvas c) {
+        float s = Math.max(1, gui * 0.75f), y = 4 * s, x = 4 * s, gap = 3 * s;
+        int shown = 0;
+        for (ModEngine.Mod m : ModEngine.all()) {
+            if (!m.running) continue;
+            org.json.JSONArray st = m.status;
+            if (st != null && m.statusOnScreen) y += st.length() * 11 * s;
+            org.json.JSONArray bs = m.buttons;
+            if (bs == null) continue;
+            for (int i = 0; i < bs.length() && shown < 6; i++) {
+                org.json.JSONObject spec = bs.optJSONObject(i);
+                if (spec == null) continue;
+                String id = spec.optString("id", "");
+                if (id.isEmpty()) continue;
+                String label = GameFont.strip(spec.optString("label", id));
+                float bw = Math.min(textWidth(label, s) + 12 * s, getWidth() * 0.35f);
+                while (textWidth(label, s) > bw - 8 * s && label.length() > 3) label = label.substring(0, label.length() - 1);
+                if (x + bw > getWidth() * 0.48f) {
+                    x = 4 * s;
+                    y += 17 * s;
+                }
+                if (y + 15 * s > getHeight() * 0.45f) return;
+                RectF rr = new RectF(x, y, x + bw, y + 14 * s);
+                ui.setColor(i == 0 ? 0xD0307FD5 : 0xC0202020);
+                c.drawRoundRect(rr, 3 * s, 3 * s, ui);
+                textCentered(c, label, rr.centerX(), y + 3 * s, 0xFFFFFFFF, s);
+                buttons.add(new Object[]{rr, "mod/" + m.id + "/" + id});
+                x += bw + gap;
+                shown++;
+            }
         }
     }
 
@@ -763,8 +800,17 @@ final class GameHud extends View {
             return;
         }
         int[] t = r.targetBlock;
-        if (t != null) b.useBlock(t[0], t[1], t[2], t[3]);
-        else b.useItem();
+        if (t == null) {
+            b.useItem();
+            return;
+        }
+        int state = MapData.stateAt(t[0], t[1], t[2]);
+        String block = Shapes.id(state);
+        if (block.equals("iron_door") || block.equals("iron_trapdoor")) {
+            host.message(b.goThroughDoor(t));
+        } else {
+            b.useBlock(t[0], t[1], t[2], t[3]);
+        }
     }
 
     private void press(String id, boolean down, Bot b) {
@@ -798,6 +844,12 @@ final class GameHud extends View {
             if (b != null) b.clickSlot(Integer.parseInt(id.substring(3)), 0, 1); // shift-click: moves the stack across
         } else if (id.startsWith("armor")) {
             // armour and off-hand are shown; moving them comes later
+        } else if (id.startsWith("mod/")) {
+            int split = id.indexOf('/', 4);
+            if (split > 4) {
+                ModEngine.Mod mod = ModEngine.get(id.substring(4, split));
+                if (mod != null) ModEngine.press(mod, id.substring(split + 1));
+            }
         } else if (id.startsWith("inv")) {
             int slot = Integer.parseInt(id.substring(3));
             if (b == null) return;

@@ -226,6 +226,11 @@ public class GameActivity extends Activity implements GameHud.Host {
         }
     }
 
+    @Override
+    public void message(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+    }
+
     /** The Play screen of bot slot 1 (runs in its own process, ":bot1"; see Slot). */
     public static final class Bot1 extends GameActivity {
     }

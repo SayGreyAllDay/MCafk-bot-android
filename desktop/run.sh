@@ -27,10 +27,11 @@ case "$mode" in
   live) exec java -cp $OUT:$CP app.afkbot.LiveTest "$@" ;;
   real) exec java -Dafk.cmd=desktop/realsrv/cmd -cp $OUT:$CP app.afkbot.RealTest "$@" ;;
   non) exec java -cp $OUT:$CP app.afkbot.NonTest "$@" ;;
+  movement) exec java -cp $OUT:$CP app.afkbot.MovementTest "$@" ;;
   stuck) exec java -Dafk.cmd=desktop/realsrv/cmd -cp $OUT:$CP app.afkbot.StuckTest "$@" ;;
   harvest) exec java -Dafk.cmd=desktop/realsrv/cmd -cp $OUT:$CP app.afkbot.HarvestTest "$@" ;;
   slot) exec java -Dafk.cmd=desktop/realsrv/cmd -cp $OUT:$CP app.afkbot.SlotTest "$@" ;;
   nonlive) exec java -cp $OUT:$CP app.afkbot.NonLive "$@" ;;
   preview) exec java -Xmx1500m -Dafk.cmd=desktop/realsrv/cmd -cp $OUT:$CP app.afkbot.PreviewTest "$@" ;;
-  *) echo "usage: desktop/run.sh live [server] | real <walk|far|course|physics|diag|copper|shulker> | preview [outDir]"; exit 1 ;;
+  *) echo "usage: desktop/run.sh live [server] | real <walk|far|course|physics|diag|copper|shulker> | movement | preview [outDir]"; exit 1 ;;
 esac

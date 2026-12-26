@@ -229,6 +229,27 @@ final class ModBridge {
                 int[] hit = GameRay.cast(p[0], p[1] + 1.62, p[2], dx, dy, dz, 5);
                 return hit == null ? null : new JSONArray().put(hit[0]).put(hit[1]).put(hit[2]).put(hit[3]).toString();
             }
+            case "raycast": {
+                if (b == null || !World.inWorld) return null;
+                double[] p = b.modBody();
+                float[] yp = b.modLookAngles();
+                double yaw = a.length > 1 && a[1] != null ? num(a, 1) : yp[0];
+                double pitch = a.length > 2 && a[2] != null ? num(a, 2) : yp[1];
+                double reach = a.length > 3 && a[3] != null ? Math.max(0, Math.min(REACH, num(a, 3))) : REACH;
+                int[] hit = raycast(p, yaw, pitch, reach);
+                return hit == null ? null : new JSONArray().put(hit[0]).put(hit[1]).put(hit[2]).put(hit[3]).put(hit[4] / 1000.0).toString();
+            }
+            case "useLookedAt": {
+                if (b == null || !World.inWorld) return false;
+                double[] p = b.modBody();
+                float[] yp = b.modLookAngles();
+                int[] hit = raycast(p, yp[0], yp[1], REACH);
+                if (hit == null) return false;
+                b.useBlock(hit[0], hit[1], hit[2], hit[3]);
+                return true;
+            }
+            case "goThroughDoor":
+                return b == null ? "Not connected" : b.goThroughDoor(new int[]{i(a, 1), i(a, 2), i(a, 3), -1});
             case "waterNear": // water within r blocks across, at this height or dy above (farmland stays wet)
                 return waterNear(i(a, 1), i(a, 2), i(a, 3), i(a, 4), i(a, 5));
             case "loaded":
@@ -523,6 +544,12 @@ final class ModBridge {
         if (vd == null) return -1;
         for (int k = 0; k < vd.blockIds.length; k++) if (vd.blockIds[k].equals(id)) return vd.blockMin[k];
         return -1;
+    }
+
+    private static int[] raycast(double[] p, double yaw, double pitch, double reach) {
+        double yr = Math.toRadians(yaw), pr = Math.toRadians(pitch);
+        return GameRay.cast(p[0], p[1] + 1.62, p[2],
+                -Math.sin(yr) * Math.cos(pr), -Math.sin(pr), Math.cos(yr) * Math.cos(pr), reach);
     }
 
     // ---------------------------------------------------------------- arguments

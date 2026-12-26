@@ -22,7 +22,7 @@ final class GameRay {
             if (st > 0 && targetable(st)) {
                 double best = Double.MAX_VALUE;
                 int bestFace = -1;
-                for (float[] b : Shapes.outline(st)) {
+                for (float[] b : targetOutline(st)) {
                     double[] hit = box(ox, oy, oz, dx, dy, dz, (double) x + b[0], (double) y + b[1], (double) z + b[2],
                             (double) x + b[3], (double) y + b[4], (double) z + b[5]);
                     if (hit != null && hit[0] < best) {
@@ -47,6 +47,27 @@ final class GameRay {
             }
         }
         return null;
+    }
+
+    private static float[][] targetOutline(int state) {
+        float[][] boxes = Shapes.outline(state);
+        if (Shapes.type(state) != Shapes.BUTTON && Shapes.type(state) != Shapes.LEVER) return boxes;
+        float[][] targets = new float[boxes.length][];
+        for (int i = 0; i < boxes.length; i++) targets[i] = touchBox(boxes[i]);
+        return targets;
+    }
+
+    static float[] touchBox(float[] box) {
+        float[] out = box.clone();
+        for (int axis = 0; axis < 3; axis++) {
+            int lo = axis, hi = axis + 3;
+            float size = out[hi] - out[lo];
+            if (size >= 0.5f) continue;
+            float center = (out[hi] + out[lo]) / 2;
+            out[lo] = Math.max(0, center - 0.25f);
+            out[hi] = Math.min(1, center + 0.25f);
+        }
+        return out;
     }
 
     private static boolean targetable(int st) {
