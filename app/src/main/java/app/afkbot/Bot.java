@@ -319,6 +319,7 @@ final class Bot {
         goalUntil = System.currentTimeMillis() + ms;
         goalX = gx;
         manual = true;
+        inSprint = true;
     }
 
     /**
@@ -363,7 +364,7 @@ final class Bot {
             public void run() {
                 walkTo(fgx, fgz, 2500);
             }
-        }, best != null && !open ? 250 : 0, TimeUnit.MILLISECONDS);
+        }, best != null && !open ? 80 : 0, TimeUnit.MILLISECONDS);
         return best != null && !open ? "Pressing the button and walking through..." : "Walking through...";
     }
 
@@ -2235,7 +2236,8 @@ final class Bot {
                 double gdx = goalX - x, gdz = goalZ - z;
                 if (Math.sqrt(gdx * gdx + gdz * gdz) < 0.2 || now > goalUntil) {
                     goalX = Double.NaN;
-                    inForward = 0;
+                    inForward = inStrafe = 0;
+                    inSprint = false;
                     manual = manualBeforeGoal;
                 } else {
                     lookYaw = (float) Math.toDegrees(Math.atan2(-gdx, gdz));
@@ -2391,14 +2393,16 @@ final class Bot {
         s *= 0.98f;
         lastF = f;
         lastS = s;
-        inWater = (MapData.flagsAt((int) Math.floor(x), (int) Math.floor(y + 0.4), (int) Math.floor(z)) & 2) != 0;
-        // sprinting is a state, as in the game: it starts with the key held while moving forward (with food above 6,
-        // not crouching), and stops when you stop moving forward, get hungry, hit a wall head on (brushing one
-        // doesn't count) or go in water
+        int fluidState = MapData.stateAt((int) Math.floor(x), (int) Math.floor(y + 0.4), (int) Math.floor(z));
+        String fluidBlock = Shapes.id(fluidState);
+        inWater = (MapData.flagsAt((int) Math.floor(x), (int) Math.floor(y + 0.4), (int) Math.floor(z)) & 2) != 0
+                || fluidBlock.equals("bubble_column");
+        // Sprinting is a state: it starts with the key held while moving forward (with food above 6, not crouching),
+        // and stops when you stop moving forward, get hungry, or hit a wall head on (brushing one doesn't count).
         boolean forward = f > 1.0E-5;
         if (!sprintingM) {
-            if (inSprint && forward && GameState.food > 6 && !crouchPose && !inWater && !(hCollideM && !minorHCollideM)) sprintingM = true;
-        } else if (!forward || GameState.food <= 6 || hCollideM && !minorHCollideM || inWater || !drive) {
+            if (inSprint && forward && GameState.food > 6 && !crouchPose && !(hCollideM && !minorHCollideM)) sprintingM = true;
+        } else if (!forward || GameState.food <= 6 || hCollideM && !minorHCollideM || !drive) {
             sprintingM = false;
         }
         boolean sprint = sprintingM;
@@ -2407,7 +2411,7 @@ final class Bot {
         String below = Shapes.id(MapData.stateAt((int) Math.floor(x), (int) Math.floor(y - 0.5000001), (int) Math.floor(z)));
         double blockSlip = slipperiness(below);
         double slip = onGroundM ? blockSlip * 0.91 : 0.91;
-        double accel = inWater ? 0.02 : onGroundM ? speed * (0.21600002 / (blockSlip * blockSlip * blockSlip)) : (sprint ? 0.026 : 0.02);
+        double accel = movementAcceleration(inWater, onGroundM, sprint, speed, blockSlip);
         double len = f * f + s * s;
         if (len >= 1.0E-4) {
             len = Math.sqrt(len);
@@ -2427,6 +2431,11 @@ final class Bot {
                     vzM += Math.cos(Math.toRadians(yaw)) * 0.2;
                 }
             }
+        }
+        if (fluidBlock.equals("bubble_column")) {
+            boolean dragDown = "true".equals(Shapes.prop(fluidState, "drag"));
+            vyM = bubbleColumnPush(vyM, dragDown);
+            if (!dragDown) fallDistanceM = 0;
         }
         if (climbing) { // ladders, vines...: limited fall speed, sneaking holds you in place
             vxM = Math.max(-0.15, Math.min(0.15, vxM));
@@ -2465,6 +2474,15 @@ final class Bot {
         crouchPose = want;
         hNow = crouchPose ? H_CROUCH : H;
         return onGroundM;
+    }
+
+    static double movementAcceleration(boolean inWater, boolean onGround, boolean sprint, double speed, double blockSlip) {
+        if (inWater) return sprint ? 0.026 : 0.02;
+        return onGround ? speed * (0.21600002 / (blockSlip * blockSlip * blockSlip)) : sprint ? 0.026 : 0.02;
+    }
+
+    static double bubbleColumnPush(double velocity, boolean dragDown) {
+        return dragDown ? Math.max(-0.3, velocity - 0.03) : Math.min(0.7, velocity + 0.06);
     }
 
     private boolean sneakingMove;

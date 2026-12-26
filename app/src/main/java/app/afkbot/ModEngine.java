@@ -198,6 +198,8 @@ final class ModEngine {
             "bot.look = function(yaw, pitch) { __api('look', yaw, pitch); };\n" +
             "bot.lookAt = function(x, y, z) { var b = bot.body(); if (!b) return; var dx = x - b.x, dy = y - (b.y + 1.62), dz = z - b.z;\n" +
             "  bot.look(Math.atan2(dz, dx) * 180 / Math.PI - 90, -Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)) * 180 / Math.PI); };\n" +
+            "bot.goThroughDoor = function(x, y, z) { return __api('goThroughDoor', x, y, z); };\n" +
+            "bot.useLookedAt = function() { return __api('useLookedAt'); };\n" +
             "bot.hit = function(x, y, z, face) { return __api('hit', x, y, z, face === undefined ? 1 : face); };\n" +
             "bot.mine = function(x, y, z, face) { __api('mine', x, y, z, face === undefined ? 1 : face); };\n" +
             "bot.mining = function() { return __api('mining'); };\n" +
@@ -229,6 +231,7 @@ final class ModEngine {
             "  loaded: function(x, z) { return __api('loaded', x, z); },\n" +
             "  waterNear: function(x, y, z, r, dy) { return __api('waterNear', x, y, z, r, dy === undefined ? 0 : dy); },\n" +
             "  lookedAt: function() { var j = __api('lookedAt'); return j ? JSON.parse(j) : null; },\n" +
+            "  raycast: function(yaw, pitch, reach) { var j = __api('raycast', yaw === undefined ? null : yaw, pitch === undefined ? null : pitch, reach === undefined ? null : reach); return j ? JSON.parse(j) : null; },\n" +
             "  outlineTop: function(x, y, z) { return __api('outlineTop', x, y, z); },\n" +
             "  predict: function(x, y, z, id) { __api('predict', x, y, z, id); },\n" +
             "  items: function() { return JSON.parse(__api('items')).map(function(a) { return {entity: a[0], id: a[1], count: a[2], x: a[3], y: a[4], z: a[5], age: a[6]}; }); },\n" +
