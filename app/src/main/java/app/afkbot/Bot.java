@@ -878,17 +878,26 @@ final class Bot {
         return Text.strip(s).trim();
     }
 
-    private static void updateBlock(int x, int y, int z, int state, JSONArray changes) throws org.json.JSONException {
+    private static void updateBlock(int x, int y, int z, int state, JSONArray changes) {
         int previous = MapData.stateAt(x, y, z);
         MapData.setBlock(x, y, z, state);
         if (previous < 0 || previous == state) return;
-        changes.put(new JSONObject().put("x", x).put("y", y).put("z", z)
-                .put("previousState", previous).put("previous", previous == 0 ? "air" : Shapes.id(previous))
-                .put("state", state).put("block", state == 0 ? "air" : Shapes.id(state)));
+        try {
+            changes.put(new JSONObject().put("x", x).put("y", y).put("z", z)
+                    .put("previousState", previous).put("previous", previous == 0 ? "air" : Shapes.id(previous))
+                    .put("state", state).put("block", state == 0 ? "air" : Shapes.id(state)));
+        } catch (org.json.JSONException e) {
+            Hub.log("Couldn't prepare a mod block-update event: " + e.getMessage());
+        }
     }
 
-    private static void emitBlockUpdates(JSONArray changes) throws org.json.JSONException {
-        if (changes.length() > 0) ModEngine.emit("blockUpdate", new JSONObject().put("blocks", changes));
+    private static void emitBlockUpdates(JSONArray changes) {
+        if (changes.length() == 0) return;
+        try {
+            ModEngine.emit("blockUpdate", new JSONObject().put("blocks", changes));
+        } catch (org.json.JSONException e) {
+            Hub.log("Couldn't dispatch a mod block-update event: " + e.getMessage());
+        }
     }
 
     private void handlePlay(int pid, Buf.In p) throws Exception {
