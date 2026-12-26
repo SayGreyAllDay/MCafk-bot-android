@@ -28,6 +28,7 @@ or *From link* (a raw GitHub link works). Every mod has an on/off switch, an edi
 | `death` | `e.pos` |
 | `second` | — (every second while online) |
 | `prompt` | `e.id` (the button id selected by the player in Play mode) |
+| `blockUpdate` | `e.blocks`: server-confirmed `{x, y, z, previous, block, previousState, state}` changes (batches contain up to 256 blocks) |
 
 ## Timers and saved data
 
@@ -53,6 +54,7 @@ bot.jump();             // do the anti-AFK action now
 bot.log('text');        // mod log (and the app log)
 bot.alert('Title', 'text');   // phone notification
 bot.disconnect('reason');     // safety logout
+bot.stop();                   // release movement control and clear the active path
 console.log('also works');
 ```
 
@@ -98,6 +100,7 @@ bot.body();                  // {x, y, z, yaw, pitch, onGround, inWater, health,
 bot.look(yaw, pitch); bot.lookAt(x, y, z);
 bot.goThroughDoor(x, y, z);  // press the nearest reachable button/lever and sprint through a door
 bot.useLookedAt();           // interact with the block at your current aim; true if a block was found
+bot.interact(x, y, z, face, cx, cy, cz); // right-click a block at a local hit point
 bot.hit(x, y, z, face);      // left click; a block with no hardness (crops) breaks at once: true when it's gone
 bot.mine(x, y, z, face); bot.mining(); bot.stopMining();     // break a harder block over the right time
 bot.useOn(x, y, z, face, cx, cy, cz);    // right click a block at a point on it (0..1)
@@ -112,6 +115,10 @@ inv.quickMove(windowSlot); inv.close();                    // shift-click; your 
 // Clicks are predicted at once, like the real client, and the server's answer corrects them.
 
 world.block(x, y, z);        // block id ("carrots", "air", etc.), or null if that chunk isn't loaded
+world.state(x, y, z);        // raw state id, or null if that chunk isn't loaded
+world.scan([minX,minY,minZ], [maxX,maxY,maxZ], options); // inclusive bounded scan; max 4096 cells
+  // returns {blocks: [{x,y,z,id,state,collision?,outline?}], scanned, truncated}
+  // options: {ids: ['stone', 'iron_door'], includeAir: false, includeShapes: false, limit: 256}
 world.prop(x, y, z, 'age');  // a block-state property, as text
 world.passable / standable / wet / fluid / replaceable / hardness / blockEntity (x, y, z)
 world.solidSide(x, y, z, face); world.outlineTop(x, y, z); world.loaded(x, z); world.waterNear(x, y, z, r, dy)
@@ -126,6 +133,7 @@ world.raycast([yaw, pitch, reach]); // cast from the player's eyes, defaulting t
 nav.plan(goal, [minX, minY, minZ, maxX, maxY, maxZ]);  // goal: {near: [x,y,z], reach: 3.3, avoid: [[x,y,z]]},
                                                        //       {column: [x,y,z]} or {around: [x,y,z], r: 1}
 nav.tick();       // keep walking; false if it got stuck (and gave up)
+nav.path();       // remaining route as [[x,y,z], ...]
 nav.arrived(); nav.moving(); nav.stop(); nav.clear(); nav.sprint(on); nav.careful(on);
 ```
 
@@ -140,7 +148,10 @@ shulker boxes, Fortune tools, eating and reconnecting, all set up from its card.
 
 ## Sandbox
 
-Mods can't access Java classes, files or the network. Each event/timer call has an instruction budget
+Mods can inspect loaded blocks and entities, raycast and read collision shapes, control movement/look,
+plan paths, interact with blocks and inventory, receive server-confirmed block updates, and show buttons,
+status, prompts and phone alerts. These are explicit app APIs: mods still cannot access Java classes,
+files or the network. World scans are capped at 4096 cells. Each event/timer call has an instruction budget
 (20 million), so an endless loop is stopped; a mod that fails 5 times is switched off and you get an alert.
 
 ## Examples

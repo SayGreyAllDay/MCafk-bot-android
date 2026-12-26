@@ -177,6 +177,7 @@ final class ModEngine {
             "  chat: function(t) { __api('chat', String(t)); },\n" +
             "  command: function(c) { c = String(c); __api('chat', c.charAt(0) === '/' ? c : '/' + c); },\n" +
             "  jump: function() { __api('jump'); },\n" +
+            "  stop: function() { __api('stopControl'); },\n" +
             "  log: function(m) { __api('log', String(m)); },\n" +
             "  alert: function(t, m) { __api('alert', String(t), m === undefined ? '' : String(m)); },\n" +
             "  disconnect: function(r) { __api('disconnect', String(r || 'disconnected by a mod')); }\n" +
@@ -209,6 +210,7 @@ final class ModEngine {
             "bot.mining = function() { return __api('mining'); };\n" +
             "bot.stopMining = function() { __api('stopMining'); };\n" +
             "bot.useOn = function(x, y, z, face, cx, cy, cz) { __api('useOn', x, y, z, face, cx === undefined ? 0.5 : cx, cy === undefined ? 0.5 : cy, cz === undefined ? 0.5 : cz); };\n" +
+            "bot.interact = function(x, y, z, face, cx, cy, cz) { return bot.useOn(x, y, z, face, cx, cy, cz); };\n" +
             "bot.useItem = function() { __api('useItem'); };\n" +
             "bot.releaseUse = function() { __api('releaseUse'); };\n" +
             "bot.swing = function() { __api('swing'); };\n" +
@@ -223,6 +225,8 @@ final class ModEngine {
             "};\n" +
             "var world = {\n" +
             "  block: function(x, y, z) { return __api('block', x, y, z); },\n" +
+            "  state: function(x, y, z) { return __api('blockState', x, y, z); },\n" +
+            "  scan: function(min, max, options) { return JSON.parse(__api('scan', JSON.stringify(min), JSON.stringify(max), JSON.stringify(options || {}))); },\n" +
             "  prop: function(x, y, z, p) { return __api('prop', x, y, z, p); },\n" +
             "  passable: function(x, y, z) { return __api('passable', x, y, z); },\n" +
             "  standable: function(x, y, z) { return __api('standable', x, y, z); },\n" +
@@ -249,6 +253,7 @@ final class ModEngine {
             "  tick: function() { return __api('navTick'); },\n" +
             "  arrived: function() { return __api('navArrived'); },\n" +
             "  moving: function() { return __api('navMoving'); },\n" +
+            "  path: function() { return JSON.parse(__api('navPath')); },\n" +
             "  stop: function() { __api('navStop'); },\n" +
             "  clear: function() { __api('navClear'); },\n" +
             "  sprint: function(on) { __api('navSprint', !!on); },\n" +
