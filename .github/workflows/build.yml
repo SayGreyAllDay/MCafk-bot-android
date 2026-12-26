@@ -53,7 +53,12 @@ jobs:
         run: gradle --no-daemon :app:assembleRelease
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk AFKBot.apk
+        run: |
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            cp app/build/outputs/apk/release/app-release.apk AFKBot.apk
+          else
+            cp app/build/outputs/apk/release/app-release-unsigned.apk AFKBot.apk
+          fi
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
