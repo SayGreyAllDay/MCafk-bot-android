@@ -72,6 +72,7 @@ final class ModEngine {
         long lastChat;
         // what the app shows for it: a settings form (mod.settings), buttons (mod.buttons) and status lines (mod.status)
         volatile JSONArray settingsSpec, buttons, status;
+        volatile JSONObject prompt;
         /** Its status lines also show on the Play screen (top left). */
         volatile boolean statusOnScreen = true;
         /** Chat commands it handles ("hh" for /hh ...): typed in the app, they go to the mod, not the server. */
@@ -188,6 +189,7 @@ final class ModEngine {
             "mod.saveSettings = function() { __api('saveConfig', JSON.stringify(mod.config)); };\n" +
             "mod.buttons = function(list) { var j = JSON.stringify(list || []); if (j !== __lastButtons) { __lastButtons = j; __api('buttons', j); } };\n" +
             "mod.status = function(lines, opts) { var j = JSON.stringify({lines: lines || [], screen: !(opts && opts.screen === false)}); if (j !== __lastStatus) { __lastStatus = j; __api('status', j); } };\n" +
+            "mod.prompt = function(spec) { __api('prompt', spec ? JSON.stringify(spec) : ''); };\n" +
             "mod.say = function(t) { __api('say', String(t)); };\n" +
             "var __cmds = {};\n" +
             "mod.command = function(names, fn) { if (typeof names === 'string') names = [names]; for (var i = 0; i < names.length; i++) { var n = String(names[i]).toLowerCase(); __cmds[n] = fn; __api('command', n); } };\n" +
@@ -195,6 +197,8 @@ final class ModEngine {
             "function __setcfg(k, j) { mod.config[k] = JSON.parse(j); __dispatch('settings', JSON.stringify({key: k, value: mod.config[k]})); }\n" +
             "bot.body = function() { var j = __api('body'); return j ? JSON.parse(j) : null; };\n" +
             "bot.control = function(on) { __api('control', !!on); };\n" +
+            "bot.keys = function(k) { __api('keys', JSON.stringify(k || {})); };\n" +
+            "bot.move = function(forward, strafe, jump, sprint, sneak) { __api('move', forward, strafe, !!jump, !!sprint, !!sneak); };\n" +
             "bot.look = function(yaw, pitch) { __api('look', yaw, pitch); };\n" +
             "bot.lookAt = function(x, y, z) { var b = bot.body(); if (!b) return; var dx = x - b.x, dy = y - (b.y + 1.62), dz = z - b.z;\n" +
             "  bot.look(Math.atan2(dz, dx) * 180 / Math.PI - 90, -Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)) * 180 / Math.PI); };\n" +
@@ -233,6 +237,8 @@ final class ModEngine {
             "  lookedAt: function() { var j = __api('lookedAt'); return j ? JSON.parse(j) : null; },\n" +
             "  raycast: function(yaw, pitch, reach) { var j = __api('raycast', yaw === undefined ? null : yaw, pitch === undefined ? null : pitch, reach === undefined ? null : reach); return j ? JSON.parse(j) : null; },\n" +
             "  outlineTop: function(x, y, z) { return __api('outlineTop', x, y, z); },\n" +
+            "  collision: function(x, y, z) { return JSON.parse(__api('collision', x, y, z)); },\n" +
+            "  outline: function(x, y, z) { return JSON.parse(__api('outline', x, y, z)); },\n" +
             "  predict: function(x, y, z, id) { __api('predict', x, y, z, id); },\n" +
             "  items: function() { return JSON.parse(__api('items')).map(function(a) { return {entity: a[0], id: a[1], count: a[2], x: a[3], y: a[4], z: a[5], age: a[6]}; }); },\n" +
             "  mobs: function(r) { return JSON.parse(__api('mobs', r)); },\n" +
@@ -458,6 +464,7 @@ final class ModEngine {
                 m.scope = null;
                 m.status = null;
                 m.buttons = null;
+                m.prompt = null;
                 releaseBot();
                 version++;
             }
@@ -467,10 +474,9 @@ final class ModEngine {
     /** A mod stopped: the bot walks for nobody now (anti-AFK takes over again). */
     private static void releaseBot() {
         Bot b = Hub.bot;
-        if (b == null || !b.modControl) return;
+        if (b == null || !b.modControl || b.doorTraversalActive()) return;
         for (Mod o : all()) if (o.running && o.status != null) return; // another mod may still be using it
-        b.modControl = false;
-        b.nav.clear();
+        b.stopModKeys();
     }
 
     // ---------------------------------------------------------------- the app's side
@@ -525,6 +531,19 @@ final class ModEngine {
             public void run() {
                 try {
                     if (m.running) call(m, "__dispatch", new Object[]{"button", new JSONObject().put("id", id).toString()});
+                } catch (org.json.JSONException ignored) {
+                }
+            }
+        });
+    }
+
+    /** A user selected an action from a mod prompt. */
+    static void prompt(final Mod m, final String id) {
+        EXEC.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (m.running) call(m, "__dispatch", new Object[]{"prompt", new JSONObject().put("id", id).toString()});
                 } catch (org.json.JSONException ignored) {
                 }
             }
@@ -643,6 +662,7 @@ final class ModEngine {
                 m.scope = null;
                 m.status = null;
                 m.buttons = null;
+                m.prompt = null;
                 releaseBot();
                 modLog(m, "turned off after " + MAX_ERRORS + " errors - fix it and switch it back on");
                 Host h = host;

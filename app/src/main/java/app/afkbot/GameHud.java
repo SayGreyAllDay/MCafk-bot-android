@@ -183,6 +183,7 @@ final class GameHud extends View {
         else if (Inv.openId >= 0) drawContainer(c, w, h);
         else if (screen == INVENTORY) drawInventory(c, w, h);
         else if (screen == PAUSE) drawPause(c, w, h);
+        drawModPrompt(c, w, h);
         postInvalidateOnAnimation();
     }
 
@@ -325,6 +326,40 @@ final class GameHud extends View {
                 x += bw + gap;
                 shown++;
             }
+        }
+    }
+
+    private void drawModPrompt(Canvas c, int w, int h) {
+        for (ModEngine.Mod mod : ModEngine.all()) {
+            org.json.JSONObject prompt = mod.running ? mod.prompt : null;
+            if (prompt == null) continue;
+            org.json.JSONArray actions = prompt.optJSONArray("buttons");
+            if (actions == null || actions.length() == 0) continue;
+            float s = Math.max(1, gui), panelW = Math.min(w * 0.78f, 330 * s);
+            float panelH = 90 * s, left = (w - panelW) / 2, top = (h - panelH) / 2;
+            ui.setColor(0xA0000000);
+            c.drawRect(0, 0, w, h, ui);
+            ui.setColor(0xF0202020);
+            c.drawRoundRect(new RectF(left, top, left + panelW, top + panelH), 6 * s, 6 * s, ui);
+            textCentered(c, prompt.optString("title", mod.name), w / 2f, top + 12 * s, 0xFFFFFFFF, s);
+            String body = prompt.optString("text", "");
+            float max = panelW - 24 * s;
+            while (textWidth(body, s * 0.8f) > max && body.length() > 6) body = body.substring(0, body.length() - 1);
+            textCentered(c, body, w / 2f, top + 34 * s, 0xFFD0D0D0, s * 0.8f);
+            float gap = 5 * s, bw = (panelW - 16 * s - gap * (actions.length() - 1)) / actions.length();
+            for (int i = 0; i < actions.length(); i++) {
+                org.json.JSONObject action = actions.optJSONObject(i);
+                if (action == null) continue;
+                String id = action.optString("id", "");
+                String label = GameFont.strip(action.optString("label", id));
+                float x = left + 8 * s + i * (bw + gap), y = top + 58 * s;
+                RectF rr = new RectF(x, y, x + bw, y + 23 * s);
+                ui.setColor(i == 0 ? 0xFF3878B8 : 0xFF454545);
+                c.drawRoundRect(rr, 3 * s, 3 * s, ui);
+                textCentered(c, label, rr.centerX(), y + 7 * s, 0xFFFFFFFF, s * 0.75f);
+                buttons.add(new Object[]{rr, "prompt/" + mod.id + "/" + id});
+            }
+            break;
         }
     }
 
@@ -849,6 +884,12 @@ final class GameHud extends View {
             if (split > 4) {
                 ModEngine.Mod mod = ModEngine.get(id.substring(4, split));
                 if (mod != null) ModEngine.press(mod, id.substring(split + 1));
+            }
+        } else if (id.startsWith("prompt/")) {
+            int split = id.indexOf('/', 7);
+            if (split > 7) {
+                ModEngine.Mod mod = ModEngine.get(id.substring(7, split));
+                if (mod != null) ModEngine.prompt(mod, id.substring(split + 1));
             }
         } else if (id.startsWith("inv")) {
             int slot = Integer.parseInt(id.substring(3));

@@ -54,6 +54,26 @@ final class ModBridge {
                 m.buttons = new JSONArray(s(a, 1));
                 ModEngine.version++;
                 return null;
+            case "prompt": {
+                String json = s(a, 1);
+                if (json.isEmpty()) {
+                    m.prompt = null;
+                    ModEngine.version++;
+                    return null;
+                }
+                JSONObject prompt = new JSONObject(json);
+                JSONArray actions = prompt.optJSONArray("buttons");
+                if (actions == null || actions.length() == 0 || actions.length() > 4)
+                    throw new JSONException("A prompt needs 1 to 4 buttons");
+                for (int k = 0; k < actions.length(); k++) {
+                    JSONObject action = actions.optJSONObject(k);
+                    if (action == null || action.optString("id", "").isEmpty())
+                        throw new JSONException("Each prompt button needs an id");
+                }
+                m.prompt = prompt;
+                ModEngine.version++;
+                return null;
+            }
             case "status": {
                 JSONObject st = new JSONObject(s(a, 1));
                 m.status = st.optJSONArray("lines");
@@ -70,11 +90,26 @@ final class ModBridge {
             case "control": {
                 boolean on = bool(a, 1);
                 if (b != null) {
-                    b.modControl = on;
-                    if (!on) b.nav.clear();
+                    if (on) {
+                        b.nav.clear();
+                        b.modControl = true;
+                    } else {
+                        b.stopModKeys();
+                    }
                 }
                 return null;
             }
+            case "keys": {
+                if (b == null) return null;
+                JSONObject keys = new JSONObject(s(a, 1));
+                float forward = (keys.optBoolean("forward") ? 1 : 0) - (keys.optBoolean("back") ? 1 : 0);
+                float strafe = (keys.optBoolean("right") ? 1 : 0) - (keys.optBoolean("left") ? 1 : 0);
+                b.modKeys(forward, strafe, keys.optBoolean("jump"), keys.optBoolean("sprint"), keys.optBoolean("sneak"));
+                return null;
+            }
+            case "move":
+                if (b != null) b.modKeys((float) num(a, 1), (float) num(a, 2), bool(a, 3), bool(a, 4), bool(a, 5));
+                return null;
             case "body": {
                 if (b == null || !World.inWorld) return null;
                 double[] p = b.modBody();
@@ -260,6 +295,10 @@ final class ModBridge {
                 for (float[] box : Shapes.outline(st)) top = Math.max(top, box[4]);
                 return (double) top;
             }
+            case "collision":
+                return boxesJson(Shapes.collision(ModWorld.state(i(a, 1), i(a, 2), i(a, 3)))).toString();
+            case "outline":
+                return boxesJson(Shapes.outline(ModWorld.state(i(a, 1), i(a, 2), i(a, 3)))).toString();
             case "predict": { // show a block change before the server confirms it (as the real client does for crops)
                 int x = i(a, 1), y = i(a, 2), z = i(a, 3);
                 String id = s(a, 4);
@@ -544,6 +583,16 @@ final class ModBridge {
         if (vd == null) return -1;
         for (int k = 0; k < vd.blockIds.length; k++) if (vd.blockIds[k].equals(id)) return vd.blockMin[k];
         return -1;
+    }
+
+    private static JSONArray boxesJson(float[][] boxes) throws JSONException {
+        JSONArray out = new JSONArray();
+        for (float[] box : boxes) {
+            JSONArray coords = new JSONArray();
+            for (float coordinate : box) coords.put(coordinate);
+            out.put(coords);
+        }
+        return out;
     }
 
     private static int[] raycast(double[] p, double yaw, double pitch, double reach) {

@@ -8,7 +8,7 @@ public final class MovementTest {
         if (ok) passed++;
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         double up = 0;
         for (int i = 0; i < 20; i++) up = Bot.bubbleColumnPush(up, false);
         check("bubble columns accelerate the player upward", up > 0.5 && up <= 0.7);
@@ -32,7 +32,48 @@ public final class MovementTest {
                         && target[3] <= 1 && target[4] <= 1 && target[5] <= 1);
         check("expanded hitboxes do not mutate the rendered outline", button[0] == 0.3125f && button[2] == 0.875f);
 
-        System.out.println("DONE: " + passed + " passed, " + (6 - passed) + " failed");
-        if (passed != 6) System.exit(1);
+        ModEngine.host = new TestHost();
+        ModEngine.Mod m = new ModEngine.Mod("movement-api-test",
+                "// @name Movement API test\n" +
+                        "mod.on('prompt', function(e) { mod.storage.set('choice', e.id === 'go'); });\n" +
+                        "mod.prompt({title:'door', text:'Traverse?', buttons:[{id:'go', label:'Go'}]});\n" +
+                        "bot.move(1, 0, false, true, false);\n" +
+                        "var target = world.raycast();\n" +
+                        "var collision = world.collision(0, 0, 0);\n" +
+                        "var outline = world.outline(0, 0, 0);\n" +
+                        "mod.storage.set('collisionArray', Array.isArray(collision));\n" +
+                        "mod.storage.set('outlineArray', Array.isArray(outline));\n");
+        ModEngine.start(m, null);
+        for (int i = 0; i < 100 && (m.prompt == null || !m.running); i++) Thread.sleep(10);
+        check("mod API supports prompts, direct movement, and raycast calls",
+                m.running && m.prompt != null && m.prompt.optString("title").equals("door")
+                        && m.prompt.optJSONArray("buttons").length() == 1
+                        && m.storage.optBoolean("collisionArray") && m.storage.optBoolean("outlineArray"));
+        ModEngine.prompt(m, "go");
+        for (int i = 0; i < 100 && !m.storage.optBoolean("choice"); i++) Thread.sleep(10);
+        check("prompt selections dispatch a mod event", m.storage.optBoolean("choice"));
+        ModEngine.stop(m);
+        ModEngine.flush();
+        ModEngine.host = null;
+
+        int total = 8;
+        System.out.println("DONE: " + passed + " passed, " + (total - passed) + " failed");
+        if (passed != total) System.exit(1);
+        System.exit(0);
+    }
+
+    private static final class TestHost implements ModEngine.Host {
+        public String name() { return "test"; }
+        public String server() { return "test"; }
+        public boolean online() { return false; }
+        public double[] pos() { return new double[]{0, 0, 0, 0}; }
+        public float health() { return 20; }
+        public java.util.List<World.Dot> entities() { return java.util.Collections.emptyList(); }
+        public void chat(String text) {}
+        public void jump() {}
+        public void disconnect(String reason) {}
+        public void log(String modName, String msg) {}
+        public void alert(String title, String text) {}
+        public void saveStorage(String modId, String json) {}
     }
 }

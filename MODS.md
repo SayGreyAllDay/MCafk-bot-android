@@ -27,6 +27,7 @@ or *From link* (a raw GitHub link works). Every mod has an on/off switch, an edi
 | `health` | `e.health` (0-20) |
 | `death` | `e.pos` |
 | `second` | — (every second while online) |
+| `prompt` | `e.id` (the button id selected by the player in Play mode) |
 
 ## Timers and saved data
 
@@ -76,6 +77,10 @@ mod.on('button', function (e) { if (e.id === 'start') ... });
 mod.status([{text: 'Working', color: 'gold'}, {text: '12 done', color: 'gray'}], {screen: true});
   // colours: gold, gray, red, green, yellow, aqua, white. screen: false keeps status off the Play screen
   // mod.buttons also appear as tappable controls in the Play screen
+mod.prompt({title: 'Door control', text: 'Open the route?', buttons: [
+  {id: 'open', label: 'Open'}, {id: 'cancel', label: 'Cancel'}
+]});  // a modal prompt in Play; close it with mod.prompt(null)
+mod.on('prompt', function (e) { if (e.id === 'open') ... });
 mod.say('to you only, in the chat');
 mod.command(['hh', 'harvesthand'], function (args) { ... });  // "/hh start 32" typed in the app comes here, not to the server
 ```
@@ -87,6 +92,8 @@ mod.on('tick', fn);          // 20 times a second while in a world (skipped if y
 mod.on('useBlock', fn);      // you right-clicked a block: e.x, e.y, e.z, e.face, e.item (what you held)
 
 bot.control(true);           // the mod walks the bot: anti-AFK waits; bot.control(false) gives it back
+bot.keys({forward: true, back: false, left: false, right: false, jump: false, sprint: true, sneak: false});
+bot.move(1, 0, false, true, false); // direct forward/strafe input (-1..1), jump, sprint, sneak
 bot.body();                  // {x, y, z, yaw, pitch, onGround, inWater, health, food, dimension, server, mode}
 bot.look(yaw, pitch); bot.lookAt(x, y, z);
 bot.goThroughDoor(x, y, z);  // press the nearest reachable button/lever and sprint through a door
@@ -104,10 +111,11 @@ inv.container();  // the open chest/box: {id, type, size, byMod, loaded, slots: 
 inv.quickMove(windowSlot); inv.close();                    // shift-click; your slots come after the container's
 // Clicks are predicted at once, like the real client, and the server's answer corrects them.
 
-world.block(x, y, z);        // "carrots", "air", or null if that chunk isn't loaded
+world.block(x, y, z);        // block id ("carrots", "air", etc.), or null if that chunk isn't loaded
 world.prop(x, y, z, 'age');  // a block-state property, as text
 world.passable / standable / wet / fluid / replaceable / hardness / blockEntity (x, y, z)
 world.solidSide(x, y, z, face); world.outlineTop(x, y, z); world.loaded(x, z); world.waterNear(x, y, z, r, dy)
+world.collision(x, y, z); world.outline(x, y, z); // arrays of local [minX,minY,minZ,maxX,maxY,maxZ] boxes
 world.predict(x, y, z, 'carrots');   // show a change before the server confirms it
 world.items();               // dropped items: {entity, id, count, x, y, z, age (ticks)}
 world.mobs(radius);          // {type, kind: player/hostile/animal, x, y, z, name}

@@ -30,6 +30,7 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
 import java.util.zip.Inflater;
@@ -141,6 +142,11 @@ final class Bot {
     private volatile double goalX = Double.NaN, goalZ;
     private volatile long goalUntil;
     private volatile boolean manualBeforeGoal;
+    private volatile boolean doorRoute, doorWaiting;
+    private int doorRetries;
+    private final AtomicInteger doorSequence = new AtomicInteger();
+    private int doorBlockX, doorBlockY, doorBlockZ;
+    private volatile double doorGoalX, doorGoalY, doorGoalZ;
     private boolean onGroundM = true, wasSneak, wasSprint, inWater, hCollideM;
     private int lastInputFlags = -1;
     private double vxM, vyM, vzM;
@@ -347,25 +353,79 @@ final class Bot {
                 }
         boolean open = "true".equals(Shapes.prop(st, "open"));
         if (best == null && !open) return "No button or lever within reach of this door - walk closer to the button";
+        if (modControl || doorWaiting) return "A mod already has movement control";
         if (best != null && !open) useBlock(best[0], best[1], best[2], faceToward(best));
-        // walk through along the door's axis, to the far side
+        // The door's facing is its thin axis; aim for a standing cell beyond that axis.
         String facing = Shapes.prop(st, "facing");
         boolean alongZ = "north".equals(facing) || "south".equals(facing);
         double cx = door[0] + 0.5, cz = door[2] + 0.5;
-        double gx = cx, gz = cz;
-        if (alongZ) gz = cz + (World.selfZ < cz ? 1.3 : -1.3);
-        else gx = cx + (World.selfX < cx ? 1.3 : -1.3);
-        final double fgx = gx, fgz = gz;
+        double offset = alongZ ? World.selfZ - cz : World.selfX - cx;
+        if (Math.abs(offset) < 0.1) {
+            double yaw = Math.toRadians(lookYaw);
+            offset = alongZ ? Math.cos(yaw) : -Math.sin(yaw);
+        }
+        double sign = offset >= 0 ? -1 : 1;
+        doorGoalX = alongZ ? cx : cx + sign * 1.7;
+        doorGoalY = World.selfY;
+        doorGoalZ = alongZ ? cz + sign * 1.7 : cz;
+        doorBlockX = door[0];
+        doorBlockY = door[1];
+        doorBlockZ = door[2];
+        doorRetries = 0;
         final ScheduledExecutorService t = ticker;
         if (t == null) return "Not connected";
-        // wait a moment for the door to open, then go
+        final int attempt = doorSequence.incrementAndGet();
+        doorWaiting = true;
+        final long openDeadline = System.currentTimeMillis() + (best != null && !open ? 1200 : 0);
+        final int dx = door[0], dy = door[1], dz = door[2];
+        waitForDoor(dx, dy, dz, attempt, openDeadline);
+        return best != null && !open ? "Pressing the button and walking through..." : "Walking through...";
+    }
+
+    private void waitForDoor(final int x, final int y, final int z, final int attempt, final long deadline) {
+        if (attempt != doorSequence.get()) return;
+        final ScheduledExecutorService t = ticker;
+        if (t == null) {
+            doorWaiting = false;
+            return;
+        }
         t.schedule(new Runnable() {
             @Override
             public void run() {
-                walkTo(fgx, fgz, 2500);
+                if (attempt != doorSequence.get()) return;
+                if (!doorWaiting || stopped || state != PLAY || modControl) {
+                    doorWaiting = false;
+                    return;
+                }
+                int current = MapData.stateAt(x, y, z);
+                if (!"true".equals(Shapes.prop(current, "open")) && System.currentTimeMillis() < deadline) {
+                    waitForDoor(x, y, z, attempt, deadline);
+                    return;
+                }
+                doorWaiting = false;
+                if (!startDoorRoute(x, y, z))
+                    Hub.log("Couldn't find a clear route through the door; move closer and try again.");
             }
-        }, best != null && !open ? 80 : 0, TimeUnit.MILLISECONDS);
-        return best != null && !open ? "Pressing the button and walking through..." : "Walking through...";
+        }, 50, TimeUnit.MILLISECONDS);
+    }
+
+    private boolean startDoorRoute(int bx, int by, int bz) {
+        final double gx = doorGoalX, gy = doorGoalY, gz = doorGoalZ;
+        int[] bounds = {bx - 6, (int) Math.floor(gy) - 3, bz - 6, bx + 6, (int) Math.floor(gy) + 4, bz + 6};
+        double[] p = modBody();
+        boolean found = nav.plan(p[0], p[1], p[2], new ModNav.Goal() {
+            @Override
+            public boolean test(int x, int y, int z) {
+                return Math.abs(x + 0.5 - gx) <= 0.35 && Math.abs(z + 0.5 - gz) <= 0.35
+                        && Math.abs(y - gy) <= 1;
+            }
+        }, bounds);
+        if (!found) return false;
+        nav.sprint = true;
+        nav.careful = false;
+        doorRoute = true;
+        modControl = true;
+        return true;
     }
 
     /** Makes the bot do its anti-AFK action right now (used by mods). */
@@ -384,6 +444,11 @@ final class Bot {
     private void cleanup() {
         pendingLogout = null;
         lastInputFlags = -1;
+        doorSequence.incrementAndGet();
+        doorRoute = false;
+        doorWaiting = false;
+        modKeyControl = false;
+        nav.clear();
         Inv.reset();
         manual = false;
         lastHealthEvent = -1;
@@ -1421,6 +1486,8 @@ final class Bot {
     final ModNav nav = new ModNav();
     /** A mod is driving: anti-AFK waits, the bot's physics runs with ModNav's keys. */
     volatile boolean modControl;
+    private volatile boolean modKeyControl, modJump, modSprint, modSneak;
+    private volatile float modForward, modStrafe;
     private boolean modHadControl, manualBeforeMod;
     private final java.util.concurrent.ConcurrentLinkedQueue<Runnable> modQueue = new java.util.concurrent.ConcurrentLinkedQueue<Runnable>();
     /** A block a mod is breaking over several ticks: {x, y, z, face, ticks needed, ticks so far}, or null. */
@@ -1491,6 +1558,35 @@ final class Bot {
     /** Queues a packet-sending action for the end of the next tick. */
     void modDo(Runnable r) {
         modQueue.add(r);
+    }
+
+    void modKeys(float forward, float strafe, boolean jump, boolean sprint, boolean sneak) {
+        doorSequence.incrementAndGet();
+        modForward = Math.max(-1, Math.min(1, forward));
+        modStrafe = Math.max(-1, Math.min(1, strafe));
+        modJump = jump;
+        modSprint = sprint;
+        modSneak = sneak;
+        modKeyControl = true;
+        doorWaiting = false;
+        doorRoute = false;
+        nav.clear();
+        modControl = true;
+    }
+
+    void stopModKeys() {
+        doorSequence.incrementAndGet();
+        modKeyControl = false;
+        modForward = modStrafe = 0;
+        modJump = modSprint = modSneak = false;
+        doorRoute = false;
+        doorWaiting = false;
+        modControl = false;
+        nav.clear();
+    }
+
+    boolean doorTraversalActive() {
+        return doorRoute || doorWaiting;
     }
 
     private void modActions() {
@@ -2246,16 +2342,39 @@ final class Bot {
                     inStrafe = 0;
                 }
             }
-            if (modControl) { // a mod walks the bot (ModNav holds the keys, a tick at a time)
+            if (modControl) { // a mod or the door helper drives movement through the normal physics
                 if (!modHadControl) manualBeforeMod = manual;
                 manual = true;
                 modHadControl = true;
-                nav.drive(navBody);
+                if (modKeyControl) {
+                    inForward = modForward;
+                    inStrafe = modStrafe;
+                    inJump = modJump;
+                    inSprint = modSprint;
+                    inSneak = modSneak;
+                } else {
+                    nav.drive(navBody);
+                    if (doorRoute) {
+                        if (nav.takeStuck()) {
+                            if (++doorRetries > 2 || !startDoorRoute(doorBlockX, doorBlockY, doorBlockZ)) {
+                                Hub.log("Door traversal stopped: the route is blocked. You can still steer manually.");
+                                doorRoute = false;
+                                modControl = false;
+                                nav.clear();
+                            }
+                        } else if (nav.arrived()) {
+                            doorRoute = false;
+                            modControl = false;
+                            nav.clear();
+                        }
+                    }
+                }
             } else if (modHadControl) {
                 modHadControl = false;
                 manual = manualBeforeMod || GameState.open; // back to you (driving in Play, or not at all)
                 inForward = inStrafe = 0;
                 inJump = inSprint = inSneak = false;
+                modKeyControl = false;
             }
             if (manual) {
                 jumping = false;
